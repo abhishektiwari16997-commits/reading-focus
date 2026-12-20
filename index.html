@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reading Focus</title>
+<meta name="claude:search" content="A minimal reading helper. Drop in a PDF and it shows the real pages; the line you are on is highlighted in light blue and finished lines fade to white so you never lose your place. Advances by timer at your own reading speed, by listening to your voice, or by keyboard.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#f2f7ff;--card:#fff;--ink:#0a0a0a;--mut:rgba(10,10,10,.5);--line:#dbe7f7;--b1:#dbeafe;--b2:#bfdbfe;--sans:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased;min-height:100vh}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+#prog{position:fixed;top:env(safe-area-inset-top,0px);left:0;height:2px;width:0;background:var(--ink);z-index:9;transition:width .5s}
+header{position:fixed;top:env(safe-area-inset-top,0px);left:0;right:0;z-index:5;display:flex;align-items:center;padding:14px 22px;background:linear-gradient(var(--bg) 60%,transparent)}
+.logo{font-weight:700;font-size:15px;letter-spacing:-.2px;display:flex;align-items:center;gap:9px}
+.logo i{width:9px;height:9px;border-radius:50%;background:var(--ink)}
+.sp{flex:1}
+.nb{display:none;padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-size:13px;font-weight:500}
+body.on .nb{display:block}
+#hero{min-height:100vh;display:grid;place-items:center;padding:90px 20px 40px}
+.hc{max-width:540px;text-align:center}
+.hc h1{font:700 clamp(36px,6.5vw,58px)/1.04 var(--sans);letter-spacing:-.045em;margin:0 0 16px}
+.hc p{color:var(--mut);margin:0 0 30px;line-height:1.6;font-size:16px}
+#drop{border:1.5px dashed var(--b2);border-radius:22px;padding:38px 20px;background:var(--card);transition:.2s;cursor:pointer}
+#drop.over,#drop:hover{border-color:var(--ink);background:var(--b1)}
+#drop b{display:block;font-size:16px;font-weight:600;margin-bottom:4px}#drop span{color:var(--mut);font-size:13px}
+.or{margin:20px 0 10px;color:var(--mut);font-size:12px;letter-spacing:.08em;text-transform:uppercase}
+textarea{width:100%;height:84px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:12px 14px;font:14px var(--sans);resize:none;outline:none}
+textarea:focus{border-color:var(--ink)}
+.btn{display:inline-block;margin-top:12px;padding:11px 22px;border-radius:999px;background:var(--ink);color:#fff;font-weight:600;font-size:14px}
+.btn.g{background:var(--card);color:var(--ink);border:1px solid var(--line);margin-left:6px}
+main{display:none;padding:84px 16px 55vh;flex-direction:column;align-items:center;gap:6px}
+body.on main{display:flex}body.on #hero{display:none}
+.pgc{position:relative;background:#fff;border-radius:6px;box-shadow:0 0 0 1px var(--line),0 18px 50px rgba(30,70,140,.10);overflow:hidden}
+.pgc canvas{display:block;width:100%;height:100%}
+.pgc.t{padding:56px 52px;width:min(860px,calc(100vw - 32px))}
+.pn{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--mut);margin:2px 0 26px}
+.ov{position:absolute;border-radius:4px;cursor:pointer;transition:background .45s,box-shadow .45s}
+.ov.read{background:rgba(255,255,255,.92)}
+.ov.cur{background:rgba(147,197,253,.42);mix-blend-mode:multiply;box-shadow:inset 0 -2px 0 var(--ink)}
+.txt{padding:4px 10px;border-radius:6px;cursor:pointer;font-size:20px;line-height:1.6;transition:opacity .5s,background .4s}
+.txt.read{opacity:.16}.txt.cur{background:rgba(147,197,253,.42);box-shadow:inset 0 -2px 0 var(--ink)}
+#dock{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:6;display:none;align-items:center;gap:14px;padding:9px 14px;border-radius:999px;background:var(--card);border:1px solid var(--line);box-shadow:0 12px 34px rgba(20,50,110,.14);max-width:calc(100vw - 20px);flex-wrap:wrap;justify-content:center}
+body.on #dock{display:flex}
+#go{width:42px;height:42px;border-radius:50%;background:var(--ink);color:#fff;font-size:14px}
+.seg{display:flex;background:var(--b1);border-radius:999px;padding:3px}
+.seg button{padding:7px 14px;border-radius:999px;font-size:13px;font-weight:500;color:var(--mut)}
+.seg button.a{background:var(--ink);color:#fff}
+.sl{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut)}.sl span{color:var(--ink);min-width:26px;font-weight:500}
+input[type=range]{accent-color:#0a0a0a;width:92px}
+.chip{font-size:12px;font-weight:500;padding:7px 12px;border-radius:999px;background:var(--b1);color:var(--mut)}.chip.a{background:var(--ink);color:#fff}
+#st{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));font-size:12px;font-weight:500;background:var(--card);padding:5px 14px;border-radius:999px;border:1px solid var(--line);display:none;z-index:6}
+body.on #st{display:block}
+</style>
+</head>
+<body>
+<div id="prog"></div>
+<header><div class="logo"><i></i>Reading Focus</div><div class="sp"></div><button class="nb" onclick="reset()">New file</button></header>
+<input id="f" type="file" accept="application/pdf" hidden>
+<section id="hero"><div class="hc">
+<h1>Read without losing your place.</h1>
+<p>Drop in a PDF. It stays exactly as it looks. The line you are on is highlighted, and everything you have read fades away.</p>
+<div id="drop" onclick="f.click()"><b>Drop a PDF here</b><span>or click to browse</span></div>
+<div class="or">or paste text</div>
+<textarea id="ta" placeholder="Paste text here"></textarea>
+<button class="btn" onclick="loadText(ta.value.split(/\n+/))">Start</button><button class="btn g" onclick="sample()">Try a sample</button>
+</div></section>
+<main id="m"></main>
+<div id="st"></div>
+<div id="dock">
+<button id="go" onclick="toggle()">▶</button>
+<div class="seg" id="seg"><button data-m="timer" class="a">Timer</button><button data-m="voice">Voice</button><button data-m="manual">Manual</button></div>
+<label class="sl">Speed<input id="wpm" type="range" min="60" max="600" value="230"><span id="wv">230</span></label>
+<button class="chip" onclick="learn=!learn;this.classList.toggle('a',learn)">Learn my speed</button>
+</div>
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+const $=id=>document.getElementById(id),m=$('m'),st=$('st'),wpm=$('wpm'),drop=$('drop');
+let lines=[],els=[],cur=0,running=false,timer=null,rec=null,base=0,learn=false,lastT=0,mode='timer';
+const words=s=>s.trim().split(/\s+/).filter(Boolean);
+const norm=s=>s.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+const msg=t=>st.textContent=t;
+wpm.oninput=()=>$('wv').textContent=wpm.value;
+$('seg').onclick=e=>{const b=e.target.closest('button');if(!b)return;mode=b.dataset.m;[...$('seg').children].forEach(x=>x.classList.toggle('a',x===b));if(running){stop();start()}};
+$('f').onchange=e=>readPdf(e.target.files[0]);
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
+drop.ondragleave=()=>drop.classList.remove('over');
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');readPdf(e.dataTransfer.files[0])};
+
+const io=new IntersectionObserver(es=>es.forEach(async en=>{
+  const c=en.target;if(!en.isIntersecting||c._r)return;c._r=1;
+  const dpr=Math.min(devicePixelRatio||1,2),cv=document.createElement('canvas');
+  const vp=c._pg.getViewport({scale:c._sc*dpr});cv.width=vp.width;cv.height=vp.height;
+  c.insertBefore(cv,c.firstChild);
+  await c._pg.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;
+}),{rootMargin:'1400px'});
+
+function begin(){stop();m.innerHTML='';lines=[];els=[];cur=0}
+function addLine(t,el){const i=lines.length;el.onclick=()=>{cur=i;lastT=Date.now();paint();if(running&&mode==='timer')schedule()};lines.push(t);els.push(el)}
+
+async function readPdf(file){
+  if(!file)return;const lab=drop.querySelector('b');lab.textContent='Opening…';
+  try{
+    const pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;
+    begin();const W=Math.min(860,innerWidth-32);
+    for(let p=1;p<=pdf.numPages;p++){
+      const pg=await pdf.getPage(p),sc=W/pg.getViewport({scale:1}).width,vp=pg.getViewport({scale:sc});
+      const card=document.createElement('div');card.className='pgc';card.style.width=vp.width+'px';card.style.height=vp.height+'px';
+      card._pg=pg;card._sc=sc;
+      const tc=await pg.getTextContent();
+      const items=tc.items.filter(i=>i.str.trim()).map(i=>{const t=pdfjsLib.Util.transform(vp.transform,i.transform);return{s:i.str,x:t[4],y:t[5],w:i.width*sc,h:Math.hypot(t[2],t[3])}});
+      items.sort((a,b)=>a.y-b.y||a.x-b.x);
+      const rows=[];items.forEach(it=>{const r=rows.find(r=>Math.abs(r.y-it.y)<it.h*.4);r?r.a.push(it):rows.push({y:it.y,a:[it]})});
+      rows.sort((a,b)=>a.y-b.y).forEach(r=>{
+        r.a.sort((a,b)=>a.x-b.x);
+        const text=r.a.map(i=>i.s).join(' ').replace(/\s+/g,' ').trim();if(!text)return;
+        const x0=r.a[0].x,x1=Math.max(...r.a.map(i=>i.x+i.w)),h=Math.max(...r.a.map(i=>i.h));
+        const o=document.createElement('div');o.className='ov';
+        o.style.cssText=`left:${x0-3}px;top:${r.y-h*.9}px;width:${x1-x0+6}px;height:${h*1.2}px`;
+        card.appendChild(o);addLine(text,o);
+      });
+      m.appendChild(card);const n=document.createElement('div');n.className='pn';n.textContent=p+' / '+pdf.numPages;m.appendChild(n);
+      io.observe(card);
+      if(p===1){document.body.classList.add('on');scrollTo(0,0)}
+      msg('Loading page '+p+' of '+pdf.numPages);
+    }
+    if(!lines.length){msg('No selectable text found (scanned PDF)');return}
+    paint();msg('Press ▶ to begin');
+  }catch(err){lab.textContent='Could not open this PDF'}
+}
+function loadText(arr){
+  begin();const c=document.createElement('div');c.className='pgc t';
+  arr.forEach(x=>{const t=String(x||'').trim();if(!t)return;const d=document.createElement('div');d.className='txt';d.textContent=t;c.appendChild(d);addLine(t,d)});
+  if(!lines.length)return;m.appendChild(c);document.body.classList.add('on');paint();msg('Press ▶ to begin');
+}
+function sample(){loadText(["Reading on a screen is tiring because every line looks exactly the same.","Your eyes jump around, and when you look away for a second,","you come back with no idea where you stopped.","This tool fixes that. The line you are on is highlighted,","the lines you have finished fade into the page,","and the lines ahead stay sharp and ready for you.","Press play and let the page follow your pace."])}
+function reset(){stop();begin();document.body.classList.remove('on');drop.querySelector('b').textContent='Drop a PDF here';$('f').value=''}
+
+function paint(){
+  els.forEach((e,i)=>{e.classList.toggle('read',i<cur);e.classList.toggle('cur',i===cur)});
+  if(els[cur])els[cur].scrollIntoView({behavior:'smooth',block:'center'});
+  $('prog').style.width=(lines.length?cur/lines.length*100:0)+'%';
+  if(cur>=lines.length&&lines.length){msg('Finished');stop()}
+}
+function next(){
+  if(learn&&lastT&&lines[cur]){const n=words(lines[cur]).length,s=(Date.now()-lastT)/1000;
+    if(n>2&&s>.5&&s<60){wpm.value=Math.round(+wpm.value*.7+Math.min(600,Math.max(60,n/s*60))*.3);$('wv').textContent=wpm.value}}
+  lastT=Date.now();cur=Math.min(cur+1,lines.length);paint();if(running&&mode==='timer')schedule();
+}
+function prev(){cur=Math.max(0,cur-1);lastT=Date.now();paint();if(running&&mode==='timer')schedule()}
+function schedule(){clearTimeout(timer);if(!running||cur>=lines.length)return;timer=setTimeout(next,Math.max(700,words(lines[cur]).length/wpm.value*60000))}
+function start(){
+  if(!lines.length)return;running=true;$('go').textContent='❚❚';lastT=Date.now();
+  if(mode==='timer'){msg('Timer · '+wpm.value+' wpm');schedule()}
+  else if(mode==='voice')startVoice();
+  else msg('Space or → next · ← back');
+}
+function stop(){running=false;clearTimeout(timer);if(rec){try{rec.onend=null;rec.stop()}catch(e){}rec=null}$('go').textContent='▶'}
+function toggle(){running?stop():start()}
+function startVoice(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){msg('Voice needs Chrome or Edge');stop();return}
+  rec=new SR();rec.continuous=true;rec.interimResults=true;rec.lang='en-IN';base=0;
+  rec.onresult=e=>{
+    if(base>e.results.length)base=0;
+    let t='';for(let i=base;i<e.results.length;i++)t+=' '+e.results[i][0].transcript;
+    const said=new Set(words(t).map(norm)),lw=words(lines[cur]||'').map(norm).filter(Boolean);
+    if(!lw.length){next();return}
+    if(lw.filter(w=>said.has(w)).length/lw.length>=.6){base=e.results.length;next()}
+  };
+  rec.onerror=e=>msg('Mic error: '+e.error);
+  rec.onend=()=>{if(running&&rec){try{rec.start();base=0}catch(e){}}};
+  rec.start();msg('Listening. Read aloud');
+}
+document.addEventListener('keydown',e=>{
+  if(/TEXTAREA|INPUT/.test(e.target.tagName)||!lines.length)return;
+  if(e.key===' '||e.key==='ArrowRight'||e.key==='ArrowDown'){e.preventDefault();if(!running)start();next()}
+  else if(e.key==='ArrowLeft'||e.key==='ArrowUp'){e.preventDefault();prev()}
+});
+</script>
+</body>
+</html>
