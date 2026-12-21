@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Reading Focus</title>
-<meta name="claude:search" content="A minimal reading helper. Drop in a PDF and it shows the real pages; the line you are on is highlighted in light blue and finished lines fade to white so you never lose your place. Advances by timer at your own reading speed, by listening to your voice, or by keyboard.">
+<meta name="claude:search" content="A minimal reading helper. Drop in a PDF and it shows the real pages and resumes where you left off; jump to any page. The line you are on is highlighted in light blue and finished lines fade so you never lose your place. Advances by timer at your reading speed, by voice, or by keyboard.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -18,6 +18,10 @@ header{position:fixed;top:env(safe-area-inset-top,0px);left:0;right:0;z-index:5;
 .logo{font-weight:700;font-size:15px;letter-spacing:-.2px;display:flex;align-items:center;gap:9px}
 .logo i{width:9px;height:9px;border-radius:50%;background:var(--ink)}
 .sp{flex:1}
+.pj{display:none;align-items:center;gap:6px;font-size:13px;color:var(--mut);margin-right:10px}
+body.on.pdf .pj{display:flex}
+#pj{width:64px;padding:7px 8px;border-radius:999px;border:1px solid var(--line);background:var(--card);text-align:center;font:600 13px var(--sans);color:var(--ink);outline:none}
+#pj:focus{border-color:var(--ink)}
 .nb{display:none;padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-size:13px;font-weight:500}
 body.on .nb{display:block}
 #hero{min-height:100vh;display:grid;place-items:center;padding:90px 20px 40px}
@@ -32,9 +36,16 @@ textarea{width:100%;height:84px;border-radius:14px;border:1px solid var(--line);
 textarea:focus{border-color:var(--ink)}
 .btn{display:inline-block;margin-top:12px;padding:11px 22px;border-radius:999px;background:var(--ink);color:#fff;font-weight:600;font-size:14px}
 .btn.g{background:var(--card);color:var(--ink);border:1px solid var(--line);margin-left:6px}
+#lib{margin-top:22px}#lib .or{margin:0 0 10px}
+.bk{display:flex;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;margin-bottom:8px;overflow:hidden;transition:.2s}
+.bk:hover{border-color:var(--ink)}
+.bn{flex:1;min-width:0;text-align:left;padding:12px 16px}
+.bn b{display:block;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bn span{font-size:12px;color:var(--mut)}
+.bx{padding:12px 16px;color:var(--mut);font-size:18px}.bx:hover{color:var(--ink)}
 main{display:none;padding:84px 16px 55vh;flex-direction:column;align-items:center;gap:6px}
 body.on main{display:flex}body.on #hero{display:none}
-.pgc{position:relative;background:#fff;border-radius:6px;box-shadow:0 0 0 1px var(--line),0 18px 50px rgba(30,70,140,.10);overflow:hidden}
+.pgc{position:relative;background:#fff;border-radius:6px;box-shadow:0 0 0 1px var(--line),0 18px 50px rgba(30,70,140,.10);overflow:hidden;flex:none}
 .pgc canvas{display:block;width:100%;height:100%}
 .pgc.t{padding:56px 52px;width:min(860px,calc(100vw - 32px))}
 .pn{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--mut);margin:2px 0 26px}
@@ -58,13 +69,16 @@ body.on #st{display:block}
 </head>
 <body>
 <div id="prog"></div>
-<header><div class="logo"><i></i>Reading Focus</div><div class="sp"></div><button class="nb" onclick="reset()">New file</button></header>
+<header><div class="logo"><i></i>Reading Focus</div><div class="sp"></div>
+<div class="pj">Page <input id="pj" type="number" min="1" inputmode="numeric"><span id="pt"></span></div>
+<button class="nb" onclick="reset()">New file</button></header>
 <input id="f" type="file" accept="application/pdf" hidden>
 <section id="hero"><div class="hc">
 <h1>Read without losing your place.</h1>
-<p>Drop in a PDF. It stays exactly as it looks. The line you are on is highlighted, and everything you have read fades away.</p>
+<p>Drop in a PDF. It stays exactly as it looks, opens where you left off, and the line you are on is highlighted while everything you have read fades.</p>
 <div id="drop" onclick="f.click()"><b>Drop a PDF here</b><span>or click to browse</span></div>
-<div class="or">or paste text</div>
+<div id="lib"></div>
+<div class="or" style="margin-top:26px">or paste text</div>
 <textarea id="ta" placeholder="Paste text here"></textarea>
 <button class="btn" onclick="loadText(ta.value.split(/\n+/))">Start</button><button class="btn g" onclick="sample()">Try a sample</button>
 </div></section>
@@ -79,81 +93,145 @@ body.on #st{display:block}
 <script>
 pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 const $=id=>document.getElementById(id),m=$('m'),st=$('st'),wpm=$('wpm'),drop=$('drop');
-let lines=[],els=[],cur=0,running=false,timer=null,rec=null,base=0,learn=false,lastT=0,mode='timer';
+let pages=[],P=0,L=0,fkey=null,busy=false,running=false,timer=null,rec=null,base=0,learn=false,lastT=0,mode='timer';
 const words=s=>s.trim().split(/\s+/).filter(Boolean);
 const norm=s=>s.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
 const msg=t=>st.textContent=t;
+const pl=()=>pages[P]?pages[P].lines:[];
+const curText=()=>(pl()[L]||{}).t||'';
+function save(){if(!fkey)return;try{localStorage.setItem(fkey,JSON.stringify({P,L}))}catch(e){}}
+function saved(){try{return JSON.parse(localStorage.getItem(fkey))}catch(e){return null}}
 wpm.oninput=()=>$('wv').textContent=wpm.value;
 $('seg').onclick=e=>{const b=e.target.closest('button');if(!b)return;mode=b.dataset.m;[...$('seg').children].forEach(x=>x.classList.toggle('a',x===b));if(running){stop();start()}};
 $('f').onchange=e=>readPdf(e.target.files[0]);
+$('pj').onkeydown=e=>{if(e.key==='Enter'){jumpTo(+e.target.value);e.target.blur()}};
 drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
 drop.ondragleave=()=>drop.classList.remove('over');
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');readPdf(e.dataTransfer.files[0])};
 
 const io=new IntersectionObserver(es=>es.forEach(async en=>{
-  const c=en.target;if(!en.isIntersecting||c._r)return;c._r=1;
-  const dpr=Math.min(devicePixelRatio||1,2),cv=document.createElement('canvas');
-  const vp=c._pg.getViewport({scale:c._sc*dpr});cv.width=vp.width;cv.height=vp.height;
-  c.insertBefore(cv,c.firstChild);
-  await c._pg.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;
+  const c=en.target;
+  if(!en.isIntersecting){if(c._r){c._r=0;const o=c.querySelector('canvas');if(o)o.remove()}return}
+  if(c._r)return;c._r=1;ensure(c._i);
+  const dpr=Math.min(devicePixelRatio||1,2),cv=document.createElement('canvas'),vp=c._pg.getViewport({scale:c._sc*dpr});
+  cv.width=vp.width;cv.height=vp.height;c.insertBefore(cv,c.firstChild);
+  try{await c._pg.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise}catch(e){}
 }),{rootMargin:'1400px'});
 
-function begin(){stop();m.innerHTML='';lines=[];els=[];cur=0}
-function addLine(t,el){const i=lines.length;el.onclick=()=>{cur=i;lastT=Date.now();paint();if(running&&mode==='timer')schedule()};lines.push(t);els.push(el)}
+const DB=()=>new Promise((res,rej)=>{const r=indexedDB.open('rf',1);r.onupgradeneeded=()=>r.result.createObjectStore('b',{keyPath:'k'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+async function dbPut(o){try{try{navigator.storage.persist()}catch(e){}const d=await DB();d.transaction('b','readwrite').objectStore('b').put(o)}catch(e){}}
+async function dbAll(){try{const d=await DB();return await new Promise(r=>{const q=d.transaction('b').objectStore('b').getAll();q.onsuccess=()=>r(q.result);q.onerror=()=>r([])})}catch(e){return[]}}
+async function dbDel(k){try{const d=await DB();d.transaction('b','readwrite').objectStore('b').delete(k)}catch(e){}}
+async function renderLib(){
+  const box=$('lib'),all=(await dbAll()).sort((a,b)=>b.t-a.t);box.innerHTML='';if(!all.length)return;
+  const h=document.createElement('div');h.className='or';h.textContent='Your books';box.appendChild(h);
+  all.forEach(o=>{
+    let pg=0;try{pg=JSON.parse(localStorage.getItem(o.k)).P}catch(e){}
+    const r=document.createElement('div');r.className='bk';
+    const a=document.createElement('button');a.className='bn';
+    const nm=document.createElement('b');nm.textContent=o.name.replace(/\.pdf$/i,'');
+    const sm=document.createElement('span');sm.textContent='Page '+(pg+1)+' of '+o.pages;
+    a.append(nm,sm);a.onclick=()=>readPdf(new File([o.blob],o.name));
+    const x=document.createElement('button');x.className='bx';x.title='Remove';x.textContent='×';
+    x.onclick=async()=>{await dbDel(o.k);try{localStorage.removeItem(o.k)}catch(e){}renderLib()};
+    r.append(a,x);box.appendChild(r);
+  });
+}
+renderLib();
+function begin(){stop();m.innerHTML='';pages=[];P=0;L=0;fkey=null}
+function applyPage(q){q.lines.forEach((x,li)=>{x.el.classList.toggle('read',q.i<P||(q.i===P&&li<L));x.el.classList.toggle('cur',q.i===P&&li===L)})}
+function addLine(q,t,el){const li=q.lines.length;el.onclick=()=>{P=q.i;L=li;lastT=Date.now();paint(true);if(running&&mode==='timer')schedule()};q.lines.push({t,el})}
+
+function ensure(i){
+  const q=pages[i];if(!q)return Promise.resolve();if(q.pr)return q.pr;
+  return q.pr=(async()=>{
+    const tc=await q.pg.getTextContent(),sc=q.sc,vp=q.vp;
+    const items=tc.items.filter(i=>i.str.trim()).map(i=>{const t=pdfjsLib.Util.transform(vp.transform,i.transform);return{s:i.str,x:t[4],y:t[5],w:i.width*sc,h:Math.hypot(t[2],t[3])}});
+    items.sort((a,b)=>a.y-b.y||a.x-b.x);
+    const rows=[];items.forEach(it=>{const r=rows.find(r=>Math.abs(r.y-it.y)<it.h*.4);r?r.a.push(it):rows.push({y:it.y,a:[it]})});
+    rows.sort((a,b)=>a.y-b.y).forEach(r=>{
+      r.a.sort((a,b)=>a.x-b.x);
+      const text=r.a.map(i=>i.s).join(' ').replace(/\s+/g,' ').trim();if(!text)return;
+      const x0=r.a[0].x,x1=Math.max(...r.a.map(i=>i.x+i.w)),h=Math.max(...r.a.map(i=>i.h));
+      const o=document.createElement('div');o.className='ov';
+      o.style.cssText=`left:${x0-3}px;top:${r.y-h*.9}px;width:${x1-x0+6}px;height:${h*1.2}px`;
+      q.card.appendChild(o);addLine(q,text,o);
+    });
+    applyPage(q);
+  })();
+}
 
 async function readPdf(file){
   if(!file)return;const lab=drop.querySelector('b');lab.textContent='Opening…';
   try{
     const pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;
-    begin();const W=Math.min(860,innerWidth-32);
-    for(let p=1;p<=pdf.numPages;p++){
+    begin();fkey='rf:'+file.name+':'+file.size;const W=Math.min(860,innerWidth-32),N=pdf.numPages;
+    document.body.classList.add('pdf');
+    for(let p=1;p<=N;p++){
       const pg=await pdf.getPage(p),sc=W/pg.getViewport({scale:1}).width,vp=pg.getViewport({scale:sc});
       const card=document.createElement('div');card.className='pgc';card.style.width=vp.width+'px';card.style.height=vp.height+'px';
-      card._pg=pg;card._sc=sc;
-      const tc=await pg.getTextContent();
-      const items=tc.items.filter(i=>i.str.trim()).map(i=>{const t=pdfjsLib.Util.transform(vp.transform,i.transform);return{s:i.str,x:t[4],y:t[5],w:i.width*sc,h:Math.hypot(t[2],t[3])}});
-      items.sort((a,b)=>a.y-b.y||a.x-b.x);
-      const rows=[];items.forEach(it=>{const r=rows.find(r=>Math.abs(r.y-it.y)<it.h*.4);r?r.a.push(it):rows.push({y:it.y,a:[it]})});
-      rows.sort((a,b)=>a.y-b.y).forEach(r=>{
-        r.a.sort((a,b)=>a.x-b.x);
-        const text=r.a.map(i=>i.s).join(' ').replace(/\s+/g,' ').trim();if(!text)return;
-        const x0=r.a[0].x,x1=Math.max(...r.a.map(i=>i.x+i.w)),h=Math.max(...r.a.map(i=>i.h));
-        const o=document.createElement('div');o.className='ov';
-        o.style.cssText=`left:${x0-3}px;top:${r.y-h*.9}px;width:${x1-x0+6}px;height:${h*1.2}px`;
-        card.appendChild(o);addLine(text,o);
-      });
-      m.appendChild(card);const n=document.createElement('div');n.className='pn';n.textContent=p+' / '+pdf.numPages;m.appendChild(n);
+      card._pg=pg;card._sc=sc;card._i=p-1;
+      pages.push({i:p-1,card,pg,sc,vp,lines:[]});
+      m.appendChild(card);const n=document.createElement('div');n.className='pn';n.textContent=p+' / '+N;m.appendChild(n);
       io.observe(card);
-      if(p===1){document.body.classList.add('on');scrollTo(0,0)}
-      msg('Loading page '+p+' of '+pdf.numPages);
+      if(p===1)document.body.classList.add('on');
+      if(p%25===0)msg('Preparing '+p+' / '+N);
     }
-    if(!lines.length){msg('No selectable text found (scanned PDF)');return}
-    paint();msg('Press ▶ to begin');
+    $('pt').textContent='/ '+N;$('pj').max=N;
+    dbPut({k:fkey,name:file.name,blob:file,pages:N,t:Date.now()});
+    const s=saved();
+    await jumpTo(s?s.P+1:1,s?s.L:0);
+    if(!pl().length){msg('No selectable text found (scanned PDF)');return}
+    msg(s&&s.P>0?'Resumed at page '+(P+1)+'. Press ▶':'Press ▶ to begin');
   }catch(err){lab.textContent='Could not open this PDF'}
 }
 function loadText(arr){
-  begin();const c=document.createElement('div');c.className='pgc t';
-  arr.forEach(x=>{const t=String(x||'').trim();if(!t)return;const d=document.createElement('div');d.className='txt';d.textContent=t;c.appendChild(d);addLine(t,d)});
-  if(!lines.length)return;m.appendChild(c);document.body.classList.add('on');paint();msg('Press ▶ to begin');
+  begin();document.body.classList.remove('pdf');
+  const c=document.createElement('div');c.className='pgc t';const q={i:0,card:c,lines:[],pr:Promise.resolve()};pages=[q];
+  arr.forEach(x=>{const t=String(x||'').trim();if(!t)return;const d=document.createElement('div');d.className='txt';d.textContent=t;c.appendChild(d);addLine(q,t,d)});
+  if(!q.lines.length)return;m.appendChild(c);document.body.classList.add('on');paint(true);msg('Press ▶ to begin');
 }
 function sample(){loadText(["Reading on a screen is tiring because every line looks exactly the same.","Your eyes jump around, and when you look away for a second,","you come back with no idea where you stopped.","This tool fixes that. The line you are on is highlighted,","the lines you have finished fade into the page,","and the lines ahead stay sharp and ready for you.","Press play and let the page follow your pace."])}
-function reset(){stop();begin();document.body.classList.remove('on');drop.querySelector('b').textContent='Drop a PDF here';$('f').value=''}
+function reset(){stop();begin();document.body.classList.remove('on','pdf');drop.querySelector('b').textContent='Drop a PDF here';$('f').value='';renderLib()}
 
-function paint(){
-  els.forEach((e,i)=>{e.classList.toggle('read',i<cur);e.classList.toggle('cur',i===cur)});
-  if(els[cur])els[cur].scrollIntoView({behavior:'smooth',block:'center'});
-  $('prog').style.width=(lines.length?cur/lines.length*100:0)+'%';
-  if(cur>=lines.length&&lines.length){msg('Finished');stop()}
+async function jumpTo(n,l=0){
+  if(!pages.length)return;let i=Math.max(1,Math.min(pages.length,n|0||1))-1;
+  await ensure(i);while(!pages[i].lines.length&&i<pages.length-1){i++;await ensure(i)}
+  P=i;L=Math.max(0,Math.min(l,pages[i].lines.length-1));
+  paint(true);if(running&&mode==='timer')schedule();
 }
-function next(){
-  if(learn&&lastT&&lines[cur]){const n=words(lines[cur]).length,s=(Date.now()-lastT)/1000;
+function paint(full){
+  if(full)pages.forEach(q=>q.pr&&applyPage(q));else[P-1,P,P+1].forEach(i=>pages[i]&&pages[i].pr&&applyPage(pages[i]));
+  const x=pl()[L];if(x)x.el.scrollIntoView({behavior:full?'auto':'smooth',block:'center'});
+  const n=pages.length||1;$('prog').style.width=((P+L/(pl().length||1))/n*100)+'%';
+  if(pages[P])$('pj').value=P+1;
+  save();ensure(P+1);
+}
+async function step(d){
+  if(busy)return;busy=true;let fin=false;
+  try{
+    let i=P,l=L+d;
+    for(;;){
+      if(i<0){P=0;L=0;break}
+      if(i>=pages.length){fin=true;break}
+      await ensure(i);const q=pages[i];
+      if(l>=0&&l<q.lines.length){P=i;L=l;break}
+      i+=d;
+      if(d>0)l=0;else if(i>=0){await ensure(i);l=pages[i].lines.length-1}
+    }
+  }finally{busy=false}
+  if(fin){P=pages.length;paint(true);msg('Finished');stop();return}
+  paint(false);
+}
+async function next(){
+  if(learn&&lastT&&curText()){const n=words(curText()).length,s=(Date.now()-lastT)/1000;
     if(n>2&&s>.5&&s<60){wpm.value=Math.round(+wpm.value*.7+Math.min(600,Math.max(60,n/s*60))*.3);$('wv').textContent=wpm.value}}
-  lastT=Date.now();cur=Math.min(cur+1,lines.length);paint();if(running&&mode==='timer')schedule();
+  lastT=Date.now();await step(1);if(running&&mode==='timer')schedule();
 }
-function prev(){cur=Math.max(0,cur-1);lastT=Date.now();paint();if(running&&mode==='timer')schedule()}
-function schedule(){clearTimeout(timer);if(!running||cur>=lines.length)return;timer=setTimeout(next,Math.max(700,words(lines[cur]).length/wpm.value*60000))}
+async function prev(){lastT=Date.now();await step(-1);if(running&&mode==='timer')schedule()}
+function schedule(){clearTimeout(timer);if(!running||P>=pages.length)return;timer=setTimeout(next,Math.max(700,words(curText()).length/wpm.value*60000))}
 function start(){
-  if(!lines.length)return;running=true;$('go').textContent='❚❚';lastT=Date.now();
+  if(!pages.length||!pl().length)return;running=true;$('go').textContent='❚❚';lastT=Date.now();
   if(mode==='timer'){msg('Timer · '+wpm.value+' wpm');schedule()}
   else if(mode==='voice')startVoice();
   else msg('Space or → next · ← back');
@@ -167,7 +245,7 @@ function startVoice(){
   rec.onresult=e=>{
     if(base>e.results.length)base=0;
     let t='';for(let i=base;i<e.results.length;i++)t+=' '+e.results[i][0].transcript;
-    const said=new Set(words(t).map(norm)),lw=words(lines[cur]||'').map(norm).filter(Boolean);
+    const said=new Set(words(t).map(norm)),lw=words(curText()).map(norm).filter(Boolean);
     if(!lw.length){next();return}
     if(lw.filter(w=>said.has(w)).length/lw.length>=.6){base=e.results.length;next()}
   };
@@ -176,7 +254,7 @@ function startVoice(){
   rec.start();msg('Listening. Read aloud');
 }
 document.addEventListener('keydown',e=>{
-  if(/TEXTAREA|INPUT/.test(e.target.tagName)||!lines.length)return;
+  if(/TEXTAREA|INPUT/.test(e.target.tagName)||!pages.length)return;
   if(e.key===' '||e.key==='ArrowRight'||e.key==='ArrowDown'){e.preventDefault();if(!running)start();next()}
   else if(e.key==='ArrowLeft'||e.key==='ArrowUp'){e.preventDefault();prev()}
 });
