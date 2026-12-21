@@ -65,6 +65,15 @@ input[type=range]{accent-color:#0a0a0a;width:92px}
 .chip{font-size:12px;font-weight:500;padding:7px 12px;border-radius:999px;background:var(--b1);color:var(--mut)}.chip.a{background:var(--ink);color:#fff}
 #st{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));font-size:12px;font-weight:500;background:var(--card);padding:5px 14px;border-radius:999px;border:1px solid var(--line);display:none;z-index:6}
 body.on #st{display:block}
+.pjd{display:none}body.pdf .pjd{display:inline-block}
+body.hide #dock,body.hide #st{display:none!important}
+#tg{position:fixed;right:16px;bottom:calc(20px + env(safe-area-inset-bottom,0px));z-index:7;display:none;width:42px;height:42px;border-radius:50%;background:var(--card);border:1px solid var(--line);box-shadow:0 8px 24px rgba(20,50,110,.14);font-size:16px;place-items:center}
+body.on #tg{display:grid}body.hide #tg{opacity:.55}
+#md{position:fixed;inset:0;background:rgba(242,247,255,.72);backdrop-filter:blur(8px);z-index:20;display:none;place-items:center}
+#md.on{display:grid}
+.mb{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:28px;width:min(360px,calc(100vw - 32px));text-align:center;box-shadow:0 24px 60px rgba(20,50,110,.18)}
+.mb h3{margin:0 0 6px;font-size:21px;letter-spacing:-.03em}.mb p{margin:0 0 18px;color:var(--mut);font-size:13px;line-height:1.5}
+#mi{width:130px;padding:12px;border-radius:14px;border:1px solid var(--line);font:700 26px var(--sans);text-align:center;outline:none;color:var(--ink)}#mi:focus{border-color:var(--ink)}
 </style>
 </head>
 <body>
@@ -84,10 +93,13 @@ body.on #st{display:block}
 </div></section>
 <main id="m"></main>
 <div id="st"></div>
+<button id="tg" title="Show or hide controls" onclick="document.body.classList.toggle('hide')">☰</button>
+<div id="md"><div class="mb"><h3 id="mt"></h3><p id="ms"></p><input id="mi" type="number" min="1" inputmode="numeric"><div><button class="btn" id="mg">Start reading</button><button class="btn g" id="mc">Cancel</button></div></div></div>
 <div id="dock">
 <button id="go" onclick="toggle()">▶</button>
 <div class="seg" id="seg"><button data-m="timer" class="a">Timer</button><button data-m="voice">Voice</button><button data-m="manual">Manual</button></div>
 <label class="sl">Speed<input id="wpm" type="range" min="60" max="600" value="230"><span id="wv">230</span></label>
+<button class="chip pjd" onclick="goPage()">Go to page</button>
 <button class="chip" onclick="learn=!learn;this.classList.toggle('a',learn)">Learn my speed</button>
 </div>
 <script>
@@ -179,8 +191,9 @@ async function readPdf(file){
     }
     $('pt').textContent='/ '+N;$('pj').max=N;
     dbPut({k:fkey,name:file.name,blob:file,pages:N,t:Date.now()});
-    const s=saved();
-    await jumpTo(s?s.P+1:1,s?s.L:0);
+    const s=saved();let start=s?s.P+1:1,ln=s?s.L:0;
+    if(!s&&N>1){const a=await askPage('Start from which page?','This book has '+N+' pages. Skip what you have already read.',1);if(a)start=a}
+    await jumpTo(start,ln);
     if(!pl().length){msg('No selectable text found (scanned PDF)');return}
     msg(s&&s.P>0?'Resumed at page '+(P+1)+'. Press ▶':'Press ▶ to begin');
   }catch(err){lab.textContent='Could not open this PDF'}
@@ -194,6 +207,13 @@ function loadText(arr){
 function sample(){loadText(["Reading on a screen is tiring because every line looks exactly the same.","Your eyes jump around, and when you look away for a second,","you come back with no idea where you stopped.","This tool fixes that. The line you are on is highlighted,","the lines you have finished fade into the page,","and the lines ahead stay sharp and ready for you.","Press play and let the page follow your pace."])}
 function reset(){stop();begin();document.body.classList.remove('on','pdf');drop.querySelector('b').textContent='Drop a PDF here';$('f').value='';renderLib()}
 
+function askPage(title,sub,def){return new Promise(res=>{
+  $('mt').textContent=title;$('ms').textContent=sub;const i=$('mi');i.max=pages.length;i.value=def;$('md').classList.add('on');setTimeout(()=>{i.focus();i.select()},50);
+  const done=v=>{$('md').classList.remove('on');$('mg').onclick=$('mc').onclick=i.onkeydown=null;res(v)};
+  $('mg').onclick=()=>done(+i.value||1);$('mc').onclick=()=>done(null);
+  i.onkeydown=e=>{if(e.key==='Enter')done(+i.value||1);if(e.key==='Escape')done(null)};
+})}
+async function goPage(){const a=await askPage('Go to page','Type a page number from 1 to '+pages.length,P+1);if(a)jumpTo(a)}
 async function jumpTo(n,l=0){
   if(!pages.length)return;let i=Math.max(1,Math.min(pages.length,n|0||1))-1;
   await ensure(i);while(!pages[i].lines.length&&i<pages.length-1){i++;await ensure(i)}
