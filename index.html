@@ -66,6 +66,14 @@ body.on main{display:flex}body.on #hero{display:none}
 .dl{font-size:10px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--mut);margin-bottom:4px}
 .dh{font-size:20px;font-weight:600}.dd{margin-bottom:4px}.dd i{color:var(--mut);margin-right:6px}
 #dp a{color:var(--ink);font-weight:600}.mu{color:var(--mut)}
+.rb{display:block;margin-top:10px;padding:8px 14px;border-radius:999px;background:var(--ink);color:#fff;font-size:12px;font-weight:600}
+#wk{position:fixed;top:0;right:0;bottom:0;width:min(540px,100vw);background:var(--card);border-left:1px solid var(--line);box-shadow:-24px 0 60px rgba(20,50,110,.18);z-index:40;display:none;flex-direction:column;padding-top:env(safe-area-inset-top,0px)}
+#wk.on{display:flex}
+.wh{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--line)}
+.wh b{font-size:18px;letter-spacing:-.02em}#wx{font-size:26px;line-height:1;color:var(--mut)}#wx:hover{color:var(--ink)}
+#wb{flex:1;overflow:auto;padding:8px 24px 40px;font-size:15px;line-height:1.7}
+#wb h3{font-size:16px;margin:26px 0 6px;letter-spacing:-.01em}#wb h4{font-size:14px;margin:18px 0 4px;color:var(--mut)}#wb p{margin:0 0 12px}
+.src{font-size:11px;color:var(--mut);margin-top:26px}.src a{color:var(--mut)}
 .ov.read{background:rgba(255,255,255,.5)}.ov.read.prev{background:rgba(255,255,255,.2)}
 .ov.cur{background:rgba(147,197,253,.42);mix-blend-mode:multiply;box-shadow:inset 0 -2px 0 var(--ink)}
 .txt{padding:4px 10px;border-radius:6px;cursor:pointer;font-size:20px;line-height:1.6;transition:opacity .5s,background .4s}
@@ -108,6 +116,7 @@ body.on #tg{display:grid}body.hide #tg{opacity:.55;bottom:calc(16px + env(safe-a
 <main id="m"></main>
 <div id="dp"><button class="dx" id="dx" title="Close">×</button><div class="dw" id="dw"></div><div id="db"></div></div>
 <button id="tg" title="Show or hide controls" onclick="document.body.classList.toggle('hide')">☰</button>
+<aside id="wk"><div class="wh"><b id="wt"></b><button id="wx" title="Close">×</button></div><div id="wb"></div></aside>
 <button id="back">↧ Back to line</button>
 <div id="md"><div class="mb"><h3 id="mt"></h3><p id="ms"></p><input id="mi" type="number" min="1" inputmode="numeric"><div class="mo">Book page 1 is PDF page <input id="mo" type="number" min="1" inputmode="numeric"></div><div><button class="btn" id="mg">Start reading</button><button class="btn g" id="mc">Cancel</button></div></div></div>
 <div id="dock">
@@ -128,7 +137,8 @@ const msg=t=>st.textContent=t;
 const pl=()=>pages[P]?pages[P].lines:[];
 const curText=()=>(pl()[L]||{}).t||'';
 let over=null,hov=false,dictOpen=false,wasHeld=false,lk=0,selT=null,lastSel='',off=0,lastUS=0;
-const held=()=>hov||dictOpen;
+let wkOpen=false;
+const held=()=>hov||dictOpen||wkOpen;
 const selText=()=>((getSelection()||'')+'').trim();
 const modeMsg=()=>mode==='timer'?'Timer · '+wpm.value+' wpm':mode==='voice'?'Listening. Read aloud':'Space or → next · ← back';
 function syncHold(){
@@ -281,6 +291,25 @@ function askPage(title,sub,def){return new Promise(res=>{
 const E=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 function closeDict(){$('dp').style.display='none';dictOpen=false;lastSel='';syncHold()}
 $('dx').onclick=closeDict;
+async function openWiki(title){
+  const b=$('wb');$('wt').textContent=title;b.replaceChildren(E('p','mu','Loading article…'));
+  $('wk').classList.add('on');wkOpen=true;$('dp').style.display='none';dictOpen=false;lastSel='';syncHold();
+  try{
+    const j=await fetch('https://en.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&exsectionformat=wiki&redirects=1&format=json&origin=*&titles='+encodeURIComponent(title)).then(x=>x.json());
+    const pg=Object.values(j.query.pages)[0],txt=(pg&&pg.extract)||'';
+    b.replaceChildren();
+    const skip=/^(see also|references|notes|footnotes|bibliography|further reading|external links|sources|citations)$/i;let hide=false;
+    txt.split('\n').forEach(l=>{
+      const m2=l.match(/^(={2,4})\s*(.+?)\s*\1$/);
+      if(m2){hide=skip.test(m2[2]);if(!hide)b.appendChild(E(m2[1].length>2?'h4':'h3',null,m2[2]));return}
+      if(!hide&&l.trim())b.appendChild(E('p',null,l.trim()));
+    });
+    const sr=E('div','src');sr.append('Source: ');const a=E('a',null,'Wikipedia (CC BY-SA)');a.href='https://en.wikipedia.org/wiki/'+encodeURIComponent(title.replace(/ /g,'_'));a.target='_blank';a.rel='noopener';sr.append(a);b.appendChild(sr);
+    b.scrollTop=0;
+  }catch(e){b.replaceChildren(E('p','mu','Could not load the article. It needs an internet connection and works on your own website.'))}
+}
+function closeWiki(){$('wk').classList.remove('on');wkOpen=false;syncHold()}
+$('wx').onclick=closeWiki;
 document.addEventListener('mousedown',e=>{if(dictOpen&&!e.target.closest('#dp'))closeDict()});
 document.addEventListener('selectionchange',()=>{clearTimeout(selT);selT=setTimeout(()=>{
   const s=getSelection(),t=selText().replace(/\s+/g,' ');
@@ -309,10 +338,9 @@ async function lookup(t,r){
   if(tr&&tr.toLowerCase()!==raw.toLowerCase())sec(dev?'English':'हिन्दी',E('div','dh',tr));
   if(wk.status==='fulfilled'&&wk.value.extract&&wk.value.type!=='disambiguation'){const w=wk.value,x=E('div','dd');
     x.append((w.description?w.description+'. ':'')+w.extract.slice(0,300)+(w.extract.length>300?'… ':' '));
-    if(w.content_urls){const a=E('a',null,'Read more');a.href=w.content_urls.desktop.page;a.target='_blank';a.rel='noopener';x.append(a)}
+    const bt=E('button','rb','Read the full article');bt.onclick=()=>openWiki(w.title);x.append(bt);
     sec('About '+w.title,x)}
   if(!box.children.length)box.appendChild(E('div','mu','Nothing found. The lookup needs an internet connection and works on your own website (Vercel), not inside this preview.'));
-  {const x=E('div','dd');[['Stanford Encyclopedia of Philosophy','https://plato.stanford.edu/search/searcher.py?query='],['Wikipedia','https://en.wikipedia.org/w/index.php?search=']].forEach(([n,h],i)=>{if(i)x.append(' · ');const a=E('a',null,n);a.href=h+encodeURIComponent(raw);a.target='_blank';a.rel='noopener';x.append(a)});sec('Look deeper',x)}
 }
 async function goPage(){const a=await askPage('Go to page','Type a page number from 1 to '+pages.length,Math.max(1,P+1-off));if(a)jumpTo(a+off)}
 async function jumpTo(n,l=0){
@@ -384,7 +412,7 @@ function startVoice(){
   rec.start();msg('Listening. Read aloud');
 }
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape')closeDict();
+  if(e.key==='Escape'){if(wkOpen)closeWiki();else closeDict()}
   if(/TEXTAREA|INPUT/.test(e.target.tagName)||!pages.length)return;
   if(e.key===' '&&mode!=='manual'){e.preventDefault();toggle()}
   else if(e.key===' '||e.key==='ArrowRight'||e.key==='ArrowDown'){e.preventDefault();if(mode==='manual'&&!running)start();next(true)}
