@@ -49,7 +49,17 @@ body.on main{display:flex}body.on #hero{display:none}
 .pgc canvas{display:block;width:100%;height:100%}
 .pgc.t{padding:56px 52px;width:min(860px,calc(100vw - 32px))}
 .pn{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--mut);margin:2px 0 26px}
-.ov{position:absolute;border-radius:4px;cursor:pointer;transition:background .45s,box-shadow .45s}
+.ov{position:absolute;border-radius:4px;pointer-events:none;transition:background .45s,box-shadow .45s}
+.textLayer{position:absolute;inset:0;overflow:hidden;line-height:1;text-size-adjust:none;transform-origin:0 0}
+.textLayer :is(span,br){color:transparent;position:absolute;white-space:pre;cursor:text;transform-origin:0% 0%}
+.textLayer ::selection{background:rgba(147,197,253,.6)}
+#dp{position:fixed;display:none;z-index:30;width:min(350px,calc(100vw - 20px));max-height:70vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:0 24px 60px rgba(20,50,110,.2);padding:16px 18px;font-size:13px;line-height:1.5}
+#dp .dw{font-size:20px;font-weight:700;letter-spacing:-.02em;padding-right:26px}
+#dp .dx{position:absolute;top:10px;right:12px;font-size:22px;line-height:1;color:var(--mut)}
+.ds{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.dl{font-size:10px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--mut);margin-bottom:4px}
+.dh{font-size:20px;font-weight:600}.dd{margin-bottom:4px}.dd i{color:var(--mut);margin-right:6px}
+#dp a{color:var(--ink);font-weight:600}.mu{color:var(--mut)}
 .ov.read{background:rgba(255,255,255,.5)}
 .ov.cur{background:rgba(147,197,253,.42);mix-blend-mode:multiply;box-shadow:inset 0 -2px 0 var(--ink)}
 .txt{padding:4px 10px;border-radius:6px;cursor:pointer;font-size:20px;line-height:1.6;transition:opacity .5s,background .4s}
@@ -92,6 +102,7 @@ body.on #tg{display:grid}body.hide #tg{opacity:.55}
 <button class="btn" onclick="loadText(ta.value.split(/\n+/))">Start</button><button class="btn g" onclick="sample()">Try a sample</button>
 </div></section>
 <main id="m"></main>
+<div id="dp"><button class="dx" id="dx" title="Close">×</button><div class="dw" id="dw"></div><div id="db"></div></div>
 <div id="st"></div>
 <button id="tg" title="Show or hide controls" onclick="document.body.classList.toggle('hide')">☰</button>
 <div id="md"><div class="mb"><h3 id="mt"></h3><p id="ms"></p><input id="mi" type="number" min="1" inputmode="numeric"><div><button class="btn" id="mg">Start reading</button><button class="btn g" id="mc">Cancel</button></div></div></div>
@@ -111,6 +122,16 @@ const norm=s=>s.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
 const msg=t=>st.textContent=t;
 const pl=()=>pages[P]?pages[P].lines:[];
 const curText=()=>(pl()[L]||{}).t||'';
+let over=null,hov=false,dictOpen=false,wasHeld=false,lk=0,selT=null,lastSel='';
+const held=()=>hov||dictOpen;
+const selText=()=>((getSelection()||'')+'').trim();
+const modeMsg=()=>mode==='timer'?'Timer · '+wpm.value+' wpm':mode==='voice'?'Listening. Read aloud':'Space or → next · ← back';
+function syncHold(){
+  const x=pl()[L];hov=!!(over&&x&&over.q.i===P&&over.li===L);
+  const h=held();if(h===wasHeld)return;wasHeld=h;
+  if(h){clearTimeout(timer);if(running)msg(dictOpen?'Paused while you look up a word':'Paused · move the cursor away to resume')}
+  else if(running){msg(modeMsg());if(mode==='timer')schedule()}
+}
 function save(){if(!fkey)return;try{localStorage.setItem(fkey,JSON.stringify({P,L}))}catch(e){}}
 function saved(){try{return JSON.parse(localStorage.getItem(fkey))}catch(e){return null}}
 wpm.oninput=()=>$('wv').textContent=wpm.value;
@@ -152,12 +173,16 @@ async function renderLib(){
 renderLib();
 function begin(){stop();m.innerHTML='';pages=[];P=0;L=0;fkey=null}
 function applyPage(q){q.lines.forEach((x,li)=>{x.el.classList.toggle('read',q.i<P||(q.i===P&&li<L));x.el.classList.toggle('cur',q.i===P&&li===L)})}
-function addLine(q,t,el){const li=q.lines.length;el.onclick=()=>{P=q.i;L=li;lastT=Date.now();paint(true);if(running&&mode==='timer')schedule()};q.lines.push({t,el})}
+function addLine(q,t,el,b){const li=q.lines.length;q.lines.push({t,el,b});
+  if(!b){el.onclick=()=>{if(selText())return;jumpLine(q,li)};el.onpointerenter=e=>{if(e.pointerType!=='touch'){over={q,li};syncHold()}};el.onpointerleave=()=>{over=null;syncHold()}}}
+function jumpLine(q,li){if(P===q.i&&L===li)return;P=q.i;L=li;lastT=Date.now();paint(true,true);if(running&&mode==='timer')schedule()}
+function lineAt(q,e){const r=q.card.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;return q.lines.findIndex(l=>l.b&&x>=l.b.x&&x<=l.b.x+l.b.w&&y>=l.b.y&&y<=l.b.y+l.b.h)}
 
 function ensure(i){
   const q=pages[i];if(!q)return Promise.resolve();if(q.pr)return q.pr;
   return q.pr=(async()=>{
     const tc=await q.pg.getTextContent(),sc=q.sc,vp=q.vp;
+    try{const tl=document.createElement('div');tl.className='textLayer';tl.style.setProperty('--scale-factor',sc);q.card.appendChild(tl);pdfjsLib.renderTextLayer({textContentSource:tc,container:tl,viewport:vp,textDivs:[]})}catch(e){}
     const items=tc.items.filter(i=>i.str.trim()).map(i=>{const t=pdfjsLib.Util.transform(vp.transform,i.transform);return{s:i.str,x:t[4],y:t[5],w:i.width*sc,h:Math.hypot(t[2],t[3])}});
     items.sort((a,b)=>a.y-b.y||a.x-b.x);
     const rows=[];items.forEach(it=>{const r=rows.find(r=>Math.abs(r.y-it.y)<it.h*.4);r?r.a.push(it):rows.push({y:it.y,a:[it]})});
@@ -166,8 +191,9 @@ function ensure(i){
       const text=r.a.map(i=>i.s).join(' ').replace(/\s+/g,' ').trim();if(!text)return;
       const x0=r.a[0].x,x1=Math.max(...r.a.map(i=>i.x+i.w)),h=Math.max(...r.a.map(i=>i.h));
       const o=document.createElement('div');o.className='ov';
-      o.style.cssText=`left:${x0-3}px;top:${r.y-h*.9}px;width:${x1-x0+6}px;height:${h*1.2}px`;
-      q.card.appendChild(o);addLine(q,text,o);
+      const b={x:x0-3,y:r.y-h*.9,w:x1-x0+6,h:h*1.2};
+      o.style.cssText=`left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px`;
+      q.card.appendChild(o);addLine(q,text,o,b);
     });
     applyPage(q);
   })();
@@ -183,7 +209,10 @@ async function readPdf(file){
       const pg=await pdf.getPage(p),sc=W/pg.getViewport({scale:1}).width,vp=pg.getViewport({scale:sc});
       const card=document.createElement('div');card.className='pgc';card.style.width=vp.width+'px';card.style.height=vp.height+'px';
       card._pg=pg;card._sc=sc;card._i=p-1;
-      pages.push({i:p-1,card,pg,sc,vp,lines:[]});
+      const q={i:p-1,card,pg,sc,vp,lines:[]};pages.push(q);
+      card.onpointermove=e=>{if(e.pointerType==='touch')return;const k=lineAt(q,e);if(k<0){if(over){over=null;syncHold()}}else if(!over||over.q!==q||over.li!==k){over={q,li:k};syncHold()}};
+      card.onpointerleave=()=>{over=null;syncHold()};
+      card.onclick=e=>{if(selText())return;const k=lineAt(q,e);if(k>=0)jumpLine(q,k)};
       m.appendChild(card);const n=document.createElement('div');n.className='pn';n.textContent=p+' / '+N;m.appendChild(n);
       io.observe(card);
       if(p===1)document.body.classList.add('on');
@@ -213,6 +242,41 @@ function askPage(title,sub,def){return new Promise(res=>{
   $('mg').onclick=()=>done(+i.value||1);$('mc').onclick=()=>done(null);
   i.onkeydown=e=>{if(e.key==='Enter')done(+i.value||1);if(e.key==='Escape')done(null)};
 })}
+const E=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+function closeDict(){$('dp').style.display='none';dictOpen=false;lastSel='';syncHold()}
+$('dx').onclick=closeDict;
+document.addEventListener('mousedown',e=>{if(dictOpen&&!e.target.closest('#dp'))closeDict()});
+document.addEventListener('selectionchange',()=>{clearTimeout(selT);selT=setTimeout(()=>{
+  const s=getSelection(),t=selText().replace(/\s+/g,' ');
+  if(!t||t.length>80||!s.rangeCount||!m.contains(s.anchorNode)||t===lastSel)return;
+  lastSel=t;lookup(t,s.getRangeAt(0).getBoundingClientRect());
+},500)});
+async function lookup(t,r){
+  const raw=t.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,'');if(!raw)return;
+  const my=++lk,d=$('dp');dictOpen=true;syncHold();
+  $('dw').textContent=raw;$('db').replaceChildren(E('div','mu','Looking up…'));d.style.display='block';
+  const W=d.offsetWidth;let top=r.bottom+10;if(top+300>innerHeight)top=Math.max(10,r.top-d.offsetHeight-10);
+  d.style.left=Math.max(10,Math.min(r.left,innerWidth-W-10))+'px';d.style.top=top+'px';
+  const j=u=>fetch(u).then(x=>x.ok?x.json():Promise.reject());
+  const one=!/\s/.test(raw),few=raw.split(/\s+/).length<=5;
+  const [en,hi,wk]=await Promise.allSettled([
+    one?j('https://api.dictionaryapi.dev/v2/entries/en/'+encodeURIComponent(raw.toLowerCase())):Promise.reject(),
+    j('https://api.mymemory.translated.net/get?q='+encodeURIComponent(raw)+'&langpair=en%7Chi'),
+    few?j('https://en.wikipedia.org/api/rest_v1/page/summary/'+encodeURIComponent(raw.replace(/ /g,'_'))):Promise.reject()]);
+  if(my!==lk)return;
+  const box=$('db');box.replaceChildren();
+  const sec=(l,...k)=>{const s=E('div','ds');s.append(E('div','dl',l),...k);box.appendChild(s)};
+  if(en.status==='fulfilled'&&en.value[0]){const ent=en.value[0];
+    const ks=ent.meanings.slice(0,3).map(mn=>{const x=E('div','dd');x.append(E('i',null,mn.partOfSpeech),mn.definitions[0].definition);return x});
+    sec('English'+(ent.phonetic?' · '+ent.phonetic:''),...ks)}
+  const tr=hi.status==='fulfilled'&&hi.value.responseData&&hi.value.responseData.translatedText;
+  if(tr&&tr.toLowerCase()!==raw.toLowerCase())sec('हिन्दी',E('div','dh',tr));
+  if(wk.status==='fulfilled'&&wk.value.extract&&wk.value.type!=='disambiguation'){const w=wk.value,x=E('div','dd');
+    x.append((w.description?w.description+'. ':'')+w.extract.slice(0,300)+(w.extract.length>300?'… ':' '));
+    if(w.content_urls){const a=E('a',null,'Read more');a.href=w.content_urls.desktop.page;a.target='_blank';a.rel='noopener';x.append(a)}
+    sec('About '+w.title,x)}
+  if(!box.children.length)box.appendChild(E('div','mu','Nothing found. The lookup needs an internet connection and works on your own website (Vercel), not inside this preview.'));
+}
 async function goPage(){const a=await askPage('Go to page','Type a page number from 1 to '+pages.length,P+1);if(a)jumpTo(a)}
 async function jumpTo(n,l=0){
   if(!pages.length)return;let i=Math.max(1,Math.min(pages.length,n|0||1))-1;
@@ -220,12 +284,12 @@ async function jumpTo(n,l=0){
   P=i;L=Math.max(0,Math.min(l,pages[i].lines.length-1));
   paint(true);if(running&&mode==='timer')schedule();
 }
-function paint(full){
+function paint(full,noscroll){
   if(full)pages.forEach(q=>q.pr&&applyPage(q));else[P-1,P,P+1].forEach(i=>pages[i]&&pages[i].pr&&applyPage(pages[i]));
-  const x=pl()[L];if(x)x.el.scrollIntoView({behavior:full?'auto':'smooth',block:'center'});
+  const x=pl()[L];if(x&&!noscroll)x.el.scrollIntoView({behavior:full?'auto':'smooth',block:'center'});
   const n=pages.length||1;$('prog').style.width=((P+L/(pl().length||1))/n*100)+'%';
   if(pages[P])$('pj').value=P+1;
-  save();ensure(P+1);
+  syncHold();save();ensure(P+1);
 }
 async function step(d){
   if(busy)return;busy=true;let fin=false;
@@ -249,7 +313,7 @@ async function next(){
   lastT=Date.now();await step(1);if(running&&mode==='timer')schedule();
 }
 async function prev(){lastT=Date.now();await step(-1);if(running&&mode==='timer')schedule()}
-function schedule(){clearTimeout(timer);if(!running||P>=pages.length)return;timer=setTimeout(next,Math.max(700,words(curText()).length/wpm.value*60000))}
+function schedule(){clearTimeout(timer);if(!running||P>=pages.length||held())return;timer=setTimeout(()=>{if(!held())next()},Math.max(700,words(curText()).length/wpm.value*60000))}
 function start(){
   if(!pages.length||!pl().length)return;running=true;$('go').textContent='❚❚';lastT=Date.now();
   if(mode==='timer'){msg('Timer · '+wpm.value+' wpm');schedule()}
@@ -262,7 +326,7 @@ function startVoice(){
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR){msg('Voice needs Chrome or Edge');stop();return}
   rec=new SR();rec.continuous=true;rec.interimResults=true;rec.lang='en-IN';base=0;
-  rec.onresult=e=>{
+  rec.onresult=e=>{if(held())return;
     if(base>e.results.length)base=0;
     let t='';for(let i=base;i<e.results.length;i++)t+=' '+e.results[i][0].transcript;
     const said=new Set(words(t).map(norm)),lw=words(curText()).map(norm).filter(Boolean);
@@ -274,6 +338,7 @@ function startVoice(){
   rec.start();msg('Listening. Read aloud');
 }
 document.addEventListener('keydown',e=>{
+  if(e.key==='Escape')closeDict();
   if(/TEXTAREA|INPUT/.test(e.target.tagName)||!pages.length)return;
   if(e.key===' '||e.key==='ArrowRight'||e.key==='ArrowDown'){e.preventDefault();if(!running)start();next()}
   else if(e.key==='ArrowLeft'||e.key==='ArrowUp'){e.preventDefault();prev()}
